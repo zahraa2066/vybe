@@ -68,6 +68,7 @@ struct GroupCard: View {
                 Spacer()
                 if status == .member { Pill(text: "Joined") }
                 if status == .requested { Pill(text: "Requested") }
+                if status == .declined { Pill(text: "Declined") }
             }
             Text("\(group.interestText) · \(group.type.rawValue)")
                 .font(.vybe(12, .medium))
@@ -82,6 +83,7 @@ struct GroupCard: View {
         .vybeCard()
     }
 }
+
 #Preview {
     NavigationStack { BrowseGroupsView() }
         .environment(GroupStore())
