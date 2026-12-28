@@ -10,9 +10,10 @@ final class CoachStore {
     static let availablePlans = ["Full Body Basics", "Strength Builder", "Cardio Starter", "Mobility & Recovery"]
 
     /// Search by name or email, plus the All / Active / Needs support filter.
+    /// Members who need support are listed first, then everyone by name.
     func filteredMembers(search: String, filter: MemberFilter) -> [CoachMember] {
         let query = search.trimmed
-        return members.filter { member in
+        let matches = members.filter { member in
             switch filter {
             case .all: break
             case .active: if !member.isActive { return false }
@@ -21,6 +22,10 @@ final class CoachStore {
             if query.isEmpty { return true }
             return member.name.localizedCaseInsensitiveContains(query)
                 || member.email.localizedCaseInsensitiveContains(query)
+        }
+        return matches.sorted { a, b in
+            if a.needsSupport != b.needsSupport { return a.needsSupport }
+            return a.name < b.name
         }
     }
 

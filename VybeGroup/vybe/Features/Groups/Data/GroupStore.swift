@@ -37,11 +37,16 @@ final class GroupStore {
     }
 
     /// Public group: join instantly. Private group: send a request for the coach to approve.
+    /// A declined member can ask again.
     func join(_ group: FitnessGroup) throws {
-        guard status(of: group) == .notJoined else { throw GroupError.alreadyJoined }
+        let current = status(of: group)
+        guard current == .notJoined || current == .declined else { throw GroupError.alreadyJoined }
         if group.type == .publicGroup {
             membership[group.id] = .member
-            update(group) { $0.memberCount += 1 }
+            update(group) { g in
+                g.memberCount += 1
+                Self.addToRoster(memberID: currentMemberID, name: currentMemberName, in: &g)
+            }
         } else {
             membership[group.id] = .requested
             requests.append(JoinRequest(groupID: group.id,
@@ -50,13 +55,20 @@ final class GroupStore {
         }
     }
 
+    /// Leaving removes you from the roster and from every event you were going to.
     func leave(_ group: FitnessGroup) {
         guard status(of: group) == .member else { return }
         membership[group.id] = nil
-        update(group) { $0.memberCount = max($0.memberCount - 1, 0) }
+        update(group) { g in
+            g.memberCount = max(g.memberCount - 1, 0)
+            g.roster.removeAll { $0.memberID == currentMemberID }
+            for i in g.events.indices { g.events[i].goingIDs.remove(currentMemberID) }
+        }
     }
 
+    /// Only members of the group can mark themselves as going.
     func toggleGoing(_ event: GroupEvent, in group: FitnessGroup) {
+        guard status(of: group) == .member else { return }
         update(group) { g in
             guard let i = g.events.firstIndex(where: { $0.id == event.id }) else { return }
             if g.events[i].goingIDs.contains(currentMemberID) {
@@ -93,20 +105,23 @@ final class GroupStore {
         guard removeRequest(request), let group = group(withID: request.groupID) else { return }
         update(group) { g in
             g.memberCount += 1
-            if !g.roster.contains(where: { $0.name == request.memberName }) {
-                g.roster.append(GroupMember(name: request.memberName, detail: "New member"))
-            }
+            Self.addToRoster(memberID: request.memberID, name: request.memberName, in: &g)
         }
         if request.memberID == currentMemberID { membership[request.groupID] = .member }
     }
 
-    /// Decline: the request is removed and the member can request again.
+    /// Decline: the request is removed and the member sees "Declined" (and can ask again).
     func decline(_ request: JoinRequest) {
         guard removeRequest(request) else { return }
-        if request.memberID == currentMemberID { membership[request.groupID] = nil }
+        if request.memberID == currentMemberID { membership[request.groupID] = .declined }
     }
 
     // MARK: - Private helpers
+
+    private static func addToRoster(memberID: String, name: String, in group: inout FitnessGroup) {
+        guard !group.roster.contains(where: { $0.memberID == memberID }) else { return }
+        group.roster.append(GroupMember(memberID: memberID, name: name, detail: "New member"))
+    }
 
     private func removeRequest(_ request: JoinRequest) -> Bool {
         guard let i = requests.firstIndex(where: { $0.id == request.id }) else { return false }

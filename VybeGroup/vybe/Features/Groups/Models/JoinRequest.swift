@@ -9,7 +9,7 @@ import Foundation
 
 /// A member's request to join a private group. Later: groups/{id}/requests in Firestore.
 struct JoinRequest: Identifiable {
-    let id = UUID()
+    var id = UUID()
     let groupID: UUID
     let memberID: String
     var memberName: String

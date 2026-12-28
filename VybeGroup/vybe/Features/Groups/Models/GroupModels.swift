@@ -24,11 +24,11 @@ enum GroupType: String, CaseIterable, Identifiable {
 
 /// What the current member's relationship to a group is.
 enum MembershipStatus {
-    case notJoined, requested, member
+    case notJoined, requested, declined, member
 }
 
 struct GroupEvent: Identifiable {
-    let id = UUID()
+    var id = UUID()
     var title: String
     var date: Date
     var place: String
@@ -36,7 +36,8 @@ struct GroupEvent: Identifiable {
 }
 
 struct GroupMember: Identifiable {
-    let id = UUID()
+    var id = UUID()
+    var memberID: String
     var name: String
     var detail: String
 }
@@ -44,7 +45,7 @@ struct GroupMember: Identifiable {
 /// Named FitnessGroup so it doesn't clash with SwiftUI's `Group`.
 /// Mirrors the Firestore document groups/{id}.
 struct FitnessGroup: Identifiable {
-    let id = UUID()
+    var id = UUID()
     var coachID: String
     var coachName: String
     var name: String
@@ -63,11 +64,11 @@ struct FitnessGroup: Identifiable {
 extension FitnessGroup {
     static var samples: [FitnessGroup] {
         let nextWeek = Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now
+        // The current member (Alex) is not in the sample roster: they appear after joining.
         let roster = [
-            GroupMember(name: "Alex Morgan", detail: "Beginner · 4 workouts this week"),
-            GroupMember(name: "Sarah Lee", detail: "Intermediate · 3 workouts this week"),
-            GroupMember(name: "Mia James", detail: "Beginner · 2 workouts this week"),
-            GroupMember(name: "Sam Rivera", detail: "Intermediate · 5-day streak")
+            GroupMember(memberID: "member-sarah", name: "Sarah Lee", detail: "Intermediate · 3 workouts this week"),
+            GroupMember(memberID: "member-mia", name: "Mia James", detail: "Beginner · 2 workouts this week"),
+            GroupMember(memberID: "member-sam", name: "Sam Rivera", detail: "Intermediate · 5-day streak")
         ]
         return [
             FitnessGroup(coachID: "coach-me", coachName: "Maya Chen",

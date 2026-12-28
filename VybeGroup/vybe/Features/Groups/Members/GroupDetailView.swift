@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// Figma "Group Detail · Member": details, join / request / leave, and events with "Going".
+/// Figma "Group Detail · Member": details, join / request / leave, roster link, and events with "Going".
 struct GroupDetailView: View {
     @Environment(GroupStore.self) private var store
     let groupID: UUID
@@ -16,7 +16,7 @@ struct GroupDetailView: View {
 
     var body: some View {
         Group {
-            if let group = store.groups.first(where: { $0.id == groupID }) {
+            if let group = store.group(withID: groupID) {
                 content(group)
             } else {
                 ContentUnavailableView("This group is no longer available", systemImage: "person.3")
@@ -50,7 +50,7 @@ struct GroupDetailView: View {
                     .foregroundStyle(VYBEColor.subtext)
 
                 actionButton(group, status: status)
-                
+
                 if status == .member {
                     NavigationLink {
                         GroupMembersView(groupID: group.id)
@@ -100,6 +100,15 @@ struct GroupDetailView: View {
             }
         case .requested:
             PrimaryButton(title: "Request sent", isEnabled: false) {}
+        case .declined:
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your last request was declined. You can ask again.")
+                    .font(.vybe(13))
+                    .foregroundStyle(VYBEColor.error)
+                PrimaryButton(title: "Request Again") {
+                    do { try store.join(group) } catch { errorMessage = error.localizedDescription }
+                }
+            }
         case .member:
             OutlineButton(title: "Leave Group") { confirmLeave = true }
         }
@@ -155,6 +164,7 @@ struct GroupDetailView: View {
         .vybeCard()
     }
 }
+
 #Preview {
     let store = GroupStore()
     NavigationStack { GroupDetailView(groupID: store.groups[0].id) }
