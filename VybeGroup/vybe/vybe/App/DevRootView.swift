@@ -5,9 +5,16 @@ import SwiftUI
 struct DevRootView: View {
     @State private var groupStore = GroupStore()
     @State private var coachStore = CoachStore()
+    @StateObject private var workoutStore = WorkoutStore()
 
     var body: some View {
         TabView {
+            Tab("Workouts", systemImage: "dumbbell") {
+                WorkoutDashboardView(store: workoutStore)
+            }
+            Tab("Running", systemImage: "figure.run") {
+                RunRecordingView(workoutStore: workoutStore)
+            }
             Tab("Community", systemImage: "person.3") {
                 NavigationStack { BrowseGroupsView() }
             }
