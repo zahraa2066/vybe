@@ -1,0 +1,110 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function admin() { return signedIn() && request.auth.uid == 'YVwDqOWlm2VyA1Hz8aE6sDw0dot2'; }
+    function ownsEmail(email) { return signedIn() && request.auth.token.email == email; }
+    function approvedCoach() {
+      return signedIn() && request.auth.token.email is string &&
+        get(/databases/$(database)/documents/roleRequests/$(request.auth.token.email)).data.status == "Approved" &&
+        get(/databases/$(database)/documents/roleRequests/$(request.auth.token.email)).data.role == "Coach";
+    }
+    function participant(d) { return ownsEmail(d.memberID) || ownsEmail(d.coachID); }
+    function sameParticipants() {
+      return request.resource.data.memberID == resource.data.memberID && request.resource.data.coachID == resource.data.coachID;
+    }
+    function originalSeeder() {
+      return approvedCoach() && ownsEmail('coach@example.com') &&
+        !exists(/databases/$(database)/documents/vybeMigrations/originalGroupsV2);
+    }
+    function originalGroupOwner(groupID, ownerID) {
+      return (groupID in ['A1000000-0000-4000-8000-000000000000', 'A1000000-0000-4000-8000-000000001000', 'A1000000-0000-4000-8000-000000002000'] && ownerID == 'coach@example.com') ||
+        (groupID == 'A1000000-0000-4000-8000-000000003000' && ownerID == 'coach-jordan') ||
+        (groupID == 'A1000000-0000-4000-8000-000000004000' && ownerID == 'coach-elena');
+    }
+    match /vybeMigrations/originalGroupsV2 {
+      allow get: if signedIn() && request.auth.token.email is string;
+      allow create: if originalSeeder() && request.resource.data.keys().hasOnly(['version']) && request.resource.data.version == 2;
+    }
+    match /vybeGroups/{groupID} {
+      allow read: if signedIn() && request.auth.token.email is string;
+      allow create: if (approvedCoach() && ownsEmail(request.resource.data.coachID)) || (originalSeeder() && originalGroupOwner(groupID, request.resource.data.coachID));
+      allow update: if approvedCoach() && ownsEmail(resource.data.coachID) && request.resource.data.coachID == resource.data.coachID;
+      allow delete: if approvedCoach() && ownsEmail(resource.data.coachID);
+      match /participation/{memberID} {
+        function groupData() { return get(/databases/$(database)/documents/vybeGroups/$(groupID)).data; }
+        function owner() { return approvedCoach() && ownsEmail(groupData().coachID); }
+        function valid() {
+          return request.resource.data.memberID == memberID && request.resource.data.name is string &&
+            request.resource.data.completed is list && request.resource.data.going is list &&
+            request.resource.data.state in ['member', 'requested', 'invited', 'declined', 'left'];
+        }
+        allow read: if signedIn() && request.auth.token.email is string;
+        allow create: if valid() && (owner() || (originalSeeder() && request.resource.data.state == 'requested' &&
+          request.resource.data.completed.size() == 0 && request.resource.data.going.size() == 0 &&
+          ((groupID == 'A1000000-0000-4000-8000-000000002000' && memberID in ['member-noor', 'member-layla']) ||
+           (groupID == 'A1000000-0000-4000-8000-000000003000' && memberID == 'member-omar'))) || (ownsEmail(memberID) &&
+          request.resource.data.completed.size() == 0 && request.resource.data.going.size() == 0 &&
+          (request.resource.data.state == 'requested' || (groupData().type == 'Public' && request.resource.data.state == 'member'))));
+        allow update: if valid() && (owner() || (ownsEmail(memberID) &&
+          request.resource.data.id == resource.data.id &&
+          ((resource.data.state == 'member' && request.resource.data.state in ['member', 'left']) ||
+           (resource.data.state == 'invited' && request.resource.data.state in ['member', 'left']) ||
+           (resource.data.state in ['left', 'declined'] && (request.resource.data.state == 'requested' || (groupData().type == 'Public' && request.resource.data.state == 'member'))))));
+      }
+    }
+    match /vybeAssignments/{id} {
+      allow read: if participant(resource.data);
+      allow create: if approvedCoach() && ownsEmail(request.resource.data.coachID);
+      allow update: if approvedCoach() && ownsEmail(resource.data.coachID) && sameParticipants();
+      allow delete: if approvedCoach() && ownsEmail(resource.data.coachID);
+    }
+    match /vybeFeedbackRequests/{id} {
+      allow read: if participant(resource.data);
+      allow create: if ownsEmail(request.resource.data.memberID) && !('completedAt' in request.resource.data);
+      allow update: if approvedCoach() && ownsEmail(resource.data.coachID) && sameParticipants() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['completedAt']);
+    }
+    match /vybeFeedback/{id} {
+      allow read: if participant(resource.data);
+      allow create: if approvedCoach() && ownsEmail(request.resource.data.coachID);
+      allow update: if participant(resource.data) && sameParticipants() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replies']);
+      allow delete: if approvedCoach() && ownsEmail(resource.data.coachID);
+    }
+    match /users/{userId} {
+      allow read: if admin() || ownsEmail(userId) || ownsEmail(resource.data.id) ||
+        (signedIn() && request.auth.token.email is string && resource.data.role == "Coach") ||
+        (approvedCoach() && resource.data.role == "Member");
+      allow create: if admin() || (ownsEmail(userId) &&
+        request.resource.data.keys().hasOnly(['id', 'name', 'role', 'until', 'warnings']) &&
+        request.resource.data.id == userId && request.resource.data.name is string &&
+        request.resource.data.role == 'Member' && request.resource.data.warnings == 0 &&
+        request.resource.data.until == timestamp.date(1970, 1, 1));
+      allow update, delete: if admin();
+      match /workouts/{id} {
+        allow read, write: if signedIn() && request.auth.uid == userId;
+      }
+      match /runs/{id} {
+        allow read, write: if signedIn() && request.auth.uid == userId;
+      }
+    }
+    match /roleRequests/{id} {
+      allow get: if admin() || ownsEmail(id);
+      allow list: if admin();
+      allow create: if admin() || (ownsEmail(id) && request.resource.data.id == id && request.resource.data.email == id && request.resource.data.status == 'Pending' && request.resource.data.role in ['Coach', 'Advisor']);
+      allow update: if admin();
+      allow delete: if admin() || (ownsEmail(id) && resource.data.status == 'Declined');
+    }
+    match /reports/{id} {
+      allow read: if admin() || ownsEmail(resource.data.reporter);
+      allow create: if admin() || (ownsEmail(request.resource.data.reporter) && request.resource.data.status == 'open' && request.resource.data.outcome == '' && request.resource.data.adminNote == '');
+      allow update, delete: if admin();
+    }
+    match /notices/{id} {
+      allow read, delete: if admin() || ownsEmail(resource.data.to);
+      allow create, update: if admin();
+    }
+    match /moderationActions/{id} {
+      allow read, write: if admin();
+    }
+  }
+}
